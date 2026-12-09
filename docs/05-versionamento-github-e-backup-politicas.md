@@ -40,8 +40,8 @@ git status
 git add .
 git commit -m "docs: estrutura inicial de implantacao BYOD Intune e plano de rollback"
 
-# 4. Conectar ao repositório remoto no GitHub (substitua pela URL do seu repo)
-git remote add origin https://github.com/SUA-ORG/infra-intune-byod-mobile.git
+# 4. Conectar ao repositório remoto no GitHub
+git remote add origin https://github.com/tavaresjr90/infra-intune-byod-mobile.git
 
 # 5. Enviar para o GitHub e criar a tag inicial
 git push -u origin main
