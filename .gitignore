@@ -1,0 +1,23 @@
+# Certificados, chaves e credenciais (NUNCA versionar)
+*.pfx
+*.p12
+*.cer
+*.pem
+*.key
+*.csr
+*.env
+*.secret
+
+# Logs temporários e dumps pessoais
+*.log
+*.tmp
+users-export*.csv
+devices-export*.csv
+signin-logs*.json
+signin-logs*.csv
+
+# Arquivos de sistema operacional e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
