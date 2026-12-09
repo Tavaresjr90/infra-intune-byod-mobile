@@ -3,114 +3,124 @@
 Como o Microsoft Intune e o Entra ID são serviços gerenciados na nuvem (SaaS), **subir apenas documentação no GitHub não faz rollback automático no tenant**. Para que o GitHub seja uma fonte real de auditoria e rollback de infraestrutura, adotamos o modelo **Docs + Snapshots JSON (Configuration-as-Code)**:
 
 1. Toda mudança no portal é precedida de um **backup JSON** das políticas atuais via `scripts/Backup-IntuneAndCA.ps1`.
-2. Cada fase do projeto gera uma **Tag/Release** imutável no GitHub (`v1.0.0-baseline`, `v1.1.0-piloto`, `v1.2.0-producao`).
-3. Em caso de erro, você compara exatamente o que mudou (`git diff`) entre a versão atual e a tag estável anterior.
+2. Cada fase do projeto gera uma **Tag/Release** imutável no GitHub com nomenclatura padronizada.
+3. Em caso de erro, você compara exatamente o que mudou (`git diff`) entre o estado atual e a tag de baseline que já contém os snapshots JSON.
 
 ---
 
-## 1. Estratégia de Branches e Tags no GitHub
+## 1. Estratégia de Branches e Tags Padrão
 
-| Branch / Tag | Finalidade | Regra de Proteção |
+### Branches
+| Branch | Finalidade | Regra de Proteção |
 | :--- | :--- | :--- |
-| **`main`** | Estado oficial e validado em produção (documentação + último snapshot aprovado). | Protegida (alterações via Pull Request). |
-| **`pilot/byod-mobile`** | Branch de trabalho durante a fase piloto (`Report-only` e ajustes finos). | Merge para `main` após validação. |
-| **`rollback/<incidente>`** | Criada em emergências para registrar o rollback executado e o post-mortem. | Registro obrigatório após Nível 1/2/3. |
-| **Tags (`vX.Y.Z-*`)** | Marcos imutáveis para retorno rápido de estado (`v1.0.0-baseline`, `v1.1.0-piloto-reportonly`, `v1.2.0-producao`). | Nunca sobrescrever tags existentes. |
+| **`main`** | Estado oficial e validado em produção (documentação + snapshots aprovados). | Protegida (**apenas via Pull Request**, nunca merge/push direto). |
+| **`pilot/byod-mobile`** | Branch de trabalho durante baseline, piloto (`Report-only`) e ajustes finos. | Integrada em `main` via Pull Request após validação de 48h. |
+| **`rollback/<incidente>`** | Criada em emergências para registrar o rollback executado, snapshot pós-rollback e post-mortem. | Integrada em `main` via Pull Request. |
+
+### Tags Padronizadas (Ciclo Completo)
+| Tag | Momento de Criação | Conteúdo |
+| :--- | :--- | :--- |
+| **`v1.0.0-docs`** | Setup inicial do repositório | Documentação inicial aprovada (sem snapshots do tenant ainda). |
+| **`v1.1.0-baseline`** | Antes de qualquer mudança no tenant | Primeiro snapshot JSON (`pre-piloto`) salvo em `backups/`. **Marco de referência para `git diff`.** |
+| **`v1.2.0-piloto`** | Após aplicar políticas em `Report-only` | Snapshot `piloto-reportonly` durante testes de 48h com 2–3 usuários. |
+| **`v1.3.0-producao`** | Após virar CAs para `On` | Snapshot `producao-on` validado e aprovado via Pull Request na `main`. |
+
+> Nunca sobrescreva ou reutilize tags existentes após enviadas ao GitHub.
 
 ---
 
-## 2. Como Subir Este Projeto para o GitHub (Setup Inicial)
+## 2. Repositório no GitHub (Setup Inicial)
 
-### 2.1. Criar o repositório privado no GitHub
-1. No GitHub da empresa/organização, crie um repositório **Privado** (ex.: `infra-intune-byod-mobile`).
-   > [!WARNING]
-   > Mantenha o repositório **Privado**. Mesmo sem senhas, nomes de políticas e arquitetura interna não devem ficar públicos.
-
-### 2.2. Inicializar o Git localmente e enviar a baseline
-Abra o PowerShell na raiz desta pasta (`...\Antigravity\Intune`) e execute:
-
-```powershell
-# 1. Inicializar o repositório Git na branch main
-git init -b main
-
-# 2. Conferir o que será adicionado (verifique se nenhum arquivo sensível aparece)
-git status
-
-# 3. Primeiro commit com a documentação base
-git add .
-git commit -m "docs: estrutura inicial de implantacao BYOD Intune e plano de rollback"
-
-# 4. Conectar ao repositório remoto no GitHub
-git remote add origin https://github.com/tavaresjr90/infra-intune-byod-mobile.git
-
-# 5. Enviar para o GitHub e criar a tag inicial
-git push -u origin main
-git tag -a v1.0.0-docs -m "Documentacao inicial antes de alteracoes no tenant"
-git push origin v1.0.0-docs
-```
+1. Confirme no GitHub (`https://github.com/Tavaresjr90/infra-intune-byod-mobile` -> **Settings** > **Danger Zone**) que a visibilidade do repositório está configurada como **Private (Privado)**.
+2. Caso esteja configurando em uma nova estação de trabalho, clone ou conecte o repositório usando a URL canônica:
+   ```powershell
+   git remote add origin https://github.com/Tavaresjr90/infra-intune-byod-mobile.git
+   ```
+   *(Para habilitar proteção na branch `main` no GitHub: **Settings** > **Branches** > **Add branch protection rule** > `main` > marcar **Require a pull request before merging**).*
 
 ---
 
 ## 3. Fluxo de Trabalho com Backup Antes de Cada Mudança
 
-Sempre que for mexer nas configurações do Intune ou Conditional Access:
-
-### Passo A — Exportar o Snapshot Atual (Baseline antes da mudança)
-Execute o script de backup (somente leitura) para salvar as definições atuais em `backups/`:
+### Passo A — Exportar o Snapshot Inicial (`v1.1.0-baseline`)
+Antes de alterar qualquer política no Intune ou Entra ID, crie a branch de implantação e exporte o estado atual do tenant:
 
 ```powershell
-# Requer PowerShell 7+ ou Windows PowerShell 5.1 com módulo Microsoft.Graph instalado
-.\scripts\Backup-IntuneAndCA.ps1 -Label "pre-piloto"
-```
-
-> **Segurança:** O script exporta apenas definições de políticas (JSON) — não exporta senhas, tokens, certificados ou listas nominais de usuários. Mesmo assim, revise os arquivos gerados antes do `git add`.
-
-### Passo B — Commitar o Snapshot em uma Branch de Implantação
-```powershell
+# 1. Criar branch de trabalho a partir da main atualizada
+git checkout main
+git pull
 git checkout -b pilot/byod-mobile
+
+# 2. Exportar snapshot inicial (somente leitura)
+.\scripts\Backup-IntuneAndCA.ps1 -Label "pre-piloto"
+
+# 3. Revisar e enviar para o GitHub
+git status
 git add backups/
-git commit -m "chore(backup): snapshot pre-implantacao BYOD mobile"
+git commit -m "chore(backup): snapshot baseline pre-piloto BYOD mobile"
 git push -u origin pilot/byod-mobile
+
+# 4. Criar a tag de baseline sobre o snapshot inicial
+git tag -a v1.1.0-baseline -m "Baseline JSON do tenant antes das alteracoes BYOD"
+git push origin v1.1.0-baseline
 ```
 
-### Passo C — Aplicar a Implantação e Salvar o Novo Snapshot
-1. Execute o passo a passo de [02-guia-implantacao-intune-e-entra.md](02-guia-implantacao-intune-e-entra.md) com Conditional Access em `Report-only`.
-2. Rode novamente o backup:
+> **Segurança:** O script exporta apenas definições de políticas (JSON) — não exporta senhas, tokens, certificados ou listas nominais de usuários. Mesmo assim, revise os arquivos com `git status` / `git diff` antes do `git add`.
+
+### Passo B — Aplicar o Piloto em `Report-only` (`v1.2.0-piloto`)
+1. Execute as Fases 1 a 5 de [02-guia-implantacao-intune-e-entra.md](02-guia-implantacao-intune-e-entra.md) mantendo todas as CAs em **`Report-only`**.
+2. Rode o backup e registre na branch `pilot/byod-mobile`:
    ```powershell
    .\scripts\Backup-IntuneAndCA.ps1 -Label "piloto-reportonly"
    git add backups/
    git commit -m "feat(byod): politicas BYOD aplicadas em modo Report-only"
    git push
+   git tag -a v1.2.0-piloto -m "Politicas BYOD aplicadas em Report-only para piloto de 48h"
+   git push origin v1.2.0-piloto
    ```
-3. Após validar 24h-48h e virar para `On`, rode o backup final, faça o Pull Request para `main` e crie a tag de produção:
+
+### Passo C — Virar para Produção (`On`) via Pull Request (`v1.3.0-producao`)
+1. Após 48h de validação dos logs com 2–3 usuários piloto, mude as políticas de `Report-only` para **`On`**.
+2. Rode o backup final na branch `pilot/byod-mobile` e envie o commit:
    ```powershell
    .\scripts\Backup-IntuneAndCA.ps1 -Label "producao-on"
    git add backups/
-   git commit -m "feat(byod): politica de Acesso Condicional ativada em producao"
+   git commit -m "feat(byod): politicas BYOD ativadas em producao (On)"
+   git push
+   ```
+3. No GitHub, abra um **Pull Request** de `pilot/byod-mobile` para **`main`**, revise as alterações e faça o **Merge**.
+4. Atualize a `main` local e marque a tag de produção:
+   ```powershell
    git checkout main
-   git merge pilot/byod-mobile
-   git tag -a v1.1.0-producao -m "BYOD Mobile ativo para grupo GRP-Intune-BYOD-Mobile"
-   git push origin main --tags
+   git pull origin main
+   git tag -a v1.3.0-producao -m "BYOD Mobile ativo em producao para GRP-Intune-BYOD-Mobile"
+   git push origin v1.3.0-producao
    ```
 
 ---
 
 ## 4. Como Usar o GitHub Durante um Rollback
 
-Se uma alteração causar problema no ambiente:
-
-1. **Primeiro, contenha o impacto no tenant** seguindo o Nível 1 de [04-plano-de-rollback.md](04-plano-de-rollback.md) (desativar/colocar em `Report-only` ou remover o usuário do grupo).
-2. **Identifique o que mudou** comparando o backup atual com a tag estável anterior:
+1. **Primeiro, contenha o impacto no tenant** seguindo o Nível 1 de [04-plano-de-rollback.md](04-plano-de-rollback.md) (`GRP-CA-BYOD-Excluir` ou CAs para `Report-only`/`Off`).
+2. **Identifique exatamente o que mudou** comparando o estado atual com a tag de baseline (`v1.1.0-baseline`, que contém o primeiro snapshot JSON):
    ```powershell
-   git diff v1.0.0-docs..HEAD -- backups/
+   git diff v1.1.0-baseline..HEAD -- backups/
    ```
-3. **Reverta o repositório ou registre o estado pós-rollback:**
-   - Para reverter um commit específico de documentação/configuração no Git mantendo histórico auditável (recomendado em produção, em vez de `git reset --hard`):
-     ```powershell
-     git checkout -b rollback/incidente-byod
-     git revert <HASH_DO_COMMIT>
-     git push -u origin rollback/incidente-byod
-     ```
-   - Após normalizar o tenant, rode novamente `.\scripts\Backup-IntuneAndCA.ps1 -Label "pos-rollback"` e faça o commit do snapshot restaurado para manter o GitHub 100% sincronizado com a realidade do ambiente.
+3. **Registre o rollback via branch e Pull Request** (mantendo histórico auditável, sem `git reset --hard`):
+   ```powershell
+   git checkout main
+   git pull origin main
+   git checkout -b rollback/incidente-byod
+
+   # Opcional: se precisar reverter algum commit específico de docs/scripts
+   git revert <HASH_DO_COMMIT>
+
+   # Após normalizar as políticas no portal, gere o snapshot pós-rollback
+   .\scripts\Backup-IntuneAndCA.ps1 -Label "pos-rollback"
+   git add backups/
+   git commit -m "fix(rollback): snapshot pos-rollback e registro do incidente"
+   git push -u origin rollback/incidente-byod
+   ```
+   Em seguida, abra um **Pull Request** para `main` anexando o resumo do incidente.
 4. **Automação Futura (Opcional / Evolução):**
-   - Caso queiram evoluir para **CI/CD completo** (o GitHub aplicar ou validar mudanças automaticamente no Intune), recomenda-se adotar o projeto oficial **Microsoft365DSC** ou **IntuneCD** via **GitHub Actions** usando um *Service Principal* com autenticação OIDC (Federated Credentials), sem armazenar *Client Secrets* fixos no GitHub.
+   - Caso queiram evoluir para **CI/CD completo** (o GitHub aplicar ou validar mudanças automaticamente no Intune), adote **Microsoft365DSC** ou **IntuneCD** via **GitHub Actions** com autenticação OIDC (Federated Credentials), sem armazenar *Client Secrets* fixos no GitHub.
