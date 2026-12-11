@@ -1,3 +1,7 @@
+# Documentos entregaveis com dados reais da empresa (NUNCA versionar no GitHub)
+entregaveis/
+*.pdf
+
 # Certificados, chaves e credenciais (NUNCA versionar)
 *.pfx
 *.p12
@@ -8,7 +12,7 @@
 *.env
 *.secret
 
-# Logs temporários e dumps pessoais
+# Logs temporarios e dumps pessoais
 *.log
 *.tmp
 users-export*.csv

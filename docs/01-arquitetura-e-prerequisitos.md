@@ -1,4 +1,4 @@
-# 01 — Arquitetura e Pré-requisitos
+# 01 — Arquitetura, Baseline Manual e Pré-requisitos
 
 ## 1. Cenário Atual e Escopo
 
@@ -6,13 +6,29 @@
 - **População total:** ~180 usuários.
 - **Escopo da implantação:** **15 usuários** (grupo `GRP-Intune-BYOD-Mobile`) terão exigência de gerenciamento BYOD em smartphones pessoais para acessar e-mail e ferramentas do Microsoft 365.
 - **Regra de isolamento:** Os demais **~165 colaboradores** fora do grupo alvo e todas as estações desktop/notebook (**Windows/macOS**) **não podem** ser impactados pelas políticas deste projeto.
+- **Modelo de operação:** **100% manual via portal** (`intune.microsoft.com` e `entra.microsoft.com`), sem conexão de scripts externos ao tenant.
 
 ---
 
-## 2. Desenho de Arquitetura
+## 2. Baseline Inicial Registrada (Antes das Alterações)
+
+Antes de alterar qualquer configuração, registre manualmente (ou via prints guardados fora do Git) o estado original do tenant:
+
+| Componente | Estado Original (Baseline) | Ação no Projeto |
+| :--- | :--- | :--- |
+| **Acesso Condicional existente** | 1 política de MFA ativa (`CA-MFA-Existente`); 4 políticas gerenciadas pela Microsoft em `Desativado`; *Security Defaults* desativado. | **Não alterar** (preservar intacta). |
+| **Escopo MDM (`Mobilidade`)** | `Escopo do usuário do MDM = Nenhum`; `WIP = Nenhum`. | Alterar para `Algum` (`GRP-Intune-BYOD-Mobile`) e desabilitar registro MDM ao adicionar conta no Windows. |
+| **Dispositivos no Intune** | `0 dispositivos` cadastrados antes do piloto. | Ambiente limpo para rollout gradual. |
+| **Restrições de Registro** | Apenas regra `Padrão (Todos os Usuários)` em todas as plataformas. | Fechar uso pessoal na padrão e abrir regra dedicada para o grupo dos 15. |
+| **Google Play Gerenciado** | Conectado e ativo (`suporte-ti@<DOMINIO>`). | Manter ativo (não desconectar). |
+| **Apple MDM Push Certificate** | `Não instalado` inicialmente. | Instalar com Conta Apple corporativa dedicada para habilitar iOS. |
+
+---
+
+## 3. Desenho de Arquitetura
 
 ```text
-Usuário no grupo GRP-Intune-BYOD-Mobile (AD On-Premises)
+Usuário no grupo GRP-Intune-BYOD-Mobile (AD On-Premises — 15 usuários)
         │
         ├──► Excluído via GRP-CA-BYOD-Excluir (Cloud-Only) ou Break-Glass
         │       └─► [Kill-Switch instantâneo: sem bloqueio]
@@ -35,7 +51,7 @@ Usuário no grupo GRP-Intune-BYOD-Mobile (AD On-Premises)
 
 ---
 
-## 3. Matriz de Impacto por Perfil
+## 4. Matriz de Impacto por Perfil
 
 | Perfil | Acesso PC (Win/Mac) | Acesso Celular (Browser / App Nativo / Legacy) | Acesso Celular (Portal da Empresa + Apps M365) |
 | :--- | :--- | :--- | :--- |
@@ -46,35 +62,33 @@ Usuário no grupo GRP-Intune-BYOD-Mobile (AD On-Premises)
 
 ---
 
-## 4. Pré-requisitos Obrigatórios
+## 5. Pré-requisitos Obrigatórios
 
-### 4.1. Licenciamento (15 licenças)
-- Cada um dos 15 usuários do grupo `GRP-Intune-BYOD-Mobile` precisa de licença que inclua **Microsoft Intune Plan 1** + **Microsoft Entra ID P1** *(obrigatório para Conditional Access)* + aplicativos Microsoft 365:
-  - **Microsoft 365 E3** *(já contempla Office Apps, Intune Plan 1 e Entra ID P1)*, **ou**
-  - **Office 365 E3 + EMS E3**, **ou** **Microsoft 365 Business Premium**.
-  - *Atenção:* Caso possua apenas o add-on **EMS E3**, confirme se os usuários já possuem licença base com os aplicativos Microsoft 365.
-- **Boa prática:** Faça a **atribuição de licença por grupo** diretamente no grupo `GRP-Intune-BYOD-Mobile`. Como há exatamente 15 licenças, caso um 16º usuário seja inserido acidentalmente, o Entra ID gerará erro explícito de licença em vez de deixar o usuário entrar sem licença/conformidade.
-- **Piloto:** Como não há licenças excedentes para contas de teste dedicadas, selecione **2 ou 3 usuários dentre os próprios 15** para a fase piloto de 48h.
+### 5.1. Licenciamento (`M365 E3 (no Teams)` + `Teams Enterprise` separado)
+- **Licença base do grupo BYOD:** **`Microsoft 365 E3 (no Teams)`** (contempla **Intune Plan 1**, **Entra ID P1**, Exchange Online, OneDrive e apps Office: Word, Excel, PowerPoint e Outlook).
+- **Licença de Teams separada:** Como nem todos os colaboradores utilizam Teams, o **`Microsoft Teams Enterprise`** permanece atribuído **apenas aos usuários que utilizam Teams** (não misturar no mesmo licenciamento obrigatório de quem não usa Teams).
+- **Cuidado na migração de `Microsoft 365 Business Standard` para `M365 E3 (no Teams)`:** O `Business Standard` inclui Teams; ao migrar um usuário que utiliza Teams, atribua `M365 E3 (no Teams)` **+** `Microsoft Teams Enterprise` antes de remover o `Business Standard`.
+- **Demais colaboradores (~165):** Permanecem com `Microsoft 365 Business Standard` / licenças atuais sem impacto.
 
-### 4.2. Contas de Emergência (Break-Glass)
-- Garanta **2 contas Global Administrator exclusivas da nuvem** (`@tenant.onmicrosoft.com`), sem dependência do AD On-Premises, com senhas fortes armazenadas em cofre seguro.
-- Essas contas **devem estar explicitamente na lista de exclusão (`Exclude`)** de todas as políticas de Acesso Condicional.
+### 5.2. Contas de Emergência (Break-Glass)
+- Utilizar **2 contas Global Administrator exclusivas da nuvem** (`admin@<TENANT>.onmicrosoft.com` e `adm-emergencia@<TENANT>.onmicrosoft.com`), sem dependência do AD On-Premises, com senhas fortes guardadas em cofre seguro.
+- Ambas devem estar na aba **Excluir** de todas as políticas de Acesso Condicional do projeto.
 
-### 4.3. Conectores e Escopo MDM no Intune / Entra ID
-1. **Escopo MDM (`Entra admin center` > `Mobility (MDM and MAM)` > `Microsoft Intune`):**
-   - Configure **MDM user scope** como **`Some`** e selecione apenas o grupo **`GRP-Intune-BYOD-Mobile`**.
-   - **Nunca** deixe como `All` neste projeto, pois computadores Windows ingressados no Entra ID poderiam entrar em auto-enrollment se houver GPO ou configuração local ativa. Confirme também no AD On-Premises que **não há GPO de Auto-Enrollment MDM** aplicada às estações de trabalho.
+### 5.3. Conectores e Escopo MDM
+1. **Escopo MDM (`Entra admin center` > `Mobilidade (MDM e WIP)` > `Microsoft Intune`):**
+   - **Escopo do usuário do MDM:** **`Algum`** -> `GRP-Intune-BYOD-Mobile`.
+   - **Desabilitar o registro de MDM ao adicionar uma conta corporativa ou de estudante no Windows:** **`Sim`** *(impede que Windows pessoal entre em MDM via Configurações)*.
+   - **WIP:** **`Nenhum`**. Confirmar também que **não há GPO de Auto-Enrollment MDM** nos computadores do AD.
 2. **Apple MDM Push Certificate (APNs):**
-   - Caminho: `Intune admin center` > `Tenant administration` > `Connectors and tokens` > `Apple MDM Push certificate`.
-   - **Regra crítica:** Utilizar uma conta Apple corporativa dedicada (ex.: `apple-mdm@suaempresa.com.br`), nunca um Apple ID pessoal. O certificado vence a cada **365 dias** e precisa ser renovado com o **mesmo** Apple ID.
-3. **Managed Google Play (Android Enterprise):**
-   - Caminho: `Intune admin center` > `Devices` > `Enrollment` > `Android` > `Managed Google Play`.
-   - Vincular uma conta Google corporativa para habilitar o **Perfil de Trabalho (Work Profile)** nos aparelhos Android pessoais.
+   - Caminho: `Intune` > `Dispositivos` > `Registro` > `Apple` > `Certificado de push do MDM da Apple`.
+   - Criar Conta Apple corporativa dedicada em `account.apple.com` usando e-mail de serviço da TI (`suporte-ti@<DOMINIO>`) e 2FA em telefone da TI guardado em cofre. Vence a cada **365 dias** e deve ser renovado com a **mesma** Conta Apple.
+3. **Google Play Gerenciado (Android Enterprise):**
+   - Caminho: `Intune` > `Dispositivos` > `Registro` > `Android` > `Google Play Gerenciado`.
+   - Vinculado a uma conta institucional de TI (`suporte-ti@<DOMINIO>`).
 
-### 4.4. Grupos de Segurança (Inclusão On-Premises + Kill-Switch Cloud-Only)
+### 5.4. Grupos de Segurança (Inclusão On-Premises + Kill-Switch Cloud-Only)
 1. **Grupo de Inclusão (`GRP-Intune-BYOD-Mobile`):**
-   - Criado no **AD On-Premises** em OU sincronizada pelo Entra Connect.
-   - **Regras:** Sem grupos aninhados (*nested groups*) para evitar falhas de avaliação no Intune/licenciamento. Após alterações no AD, force o delta com `Start-ADSyncSyncCycle -PolicyType Delta` (ou aguarde o ciclo padrão de ~30 min).
+   - Criado no **AD On-Premises** em OU sincronizada pelo Entra Connect, **sem grupos aninhados**.
 2. **Grupo Kill-Switch de Exclusão (`GRP-CA-BYOD-Excluir`):**
-   - Criado **diretamente no Microsoft Entra ID (Cloud-Only)** como *Security Group* (`Assigned`).
-   - **Por que isso é crítico:** Como `GRP-Intune-BYOD-Mobile` vem do AD On-Premises (somente leitura na nuvem), em um incidente com queda do AD ou do Entra Connect você não conseguiria remover um usuário rapidamente. Adicionando o usuário em `GRP-CA-BYOD-Excluir`, o bloqueio da CA cessa em minutos sem depender do ambiente local.
+   - Criado **diretamente no Microsoft Entra ID (Cloud-Only)** como *Grupo de Segurança* (`Atribuída`).
+   - Permite remover o bloqueio de um usuário em até 5 minutos sem depender do AD On-Premises ou do ciclo de sync do Entra Connect (~30 min).

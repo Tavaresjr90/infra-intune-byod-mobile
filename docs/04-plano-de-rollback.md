@@ -84,21 +84,22 @@ Acione o Rollback imediatamente se ocorrer qualquer um dos cenários abaixo:
 
 ---
 
-## Restauração de Estado Anterior via GitHub (Configuração)
+## Restauração de Estado Anterior (Baseline Manual)
 
-Caso alguma política existente no tenant tenha sido alterada por engano durante a implantação:
-1. Consulte o histórico de tags no GitHub (ex.: `v1.1.0-baseline`) conforme descrito em [05-versionamento-github-e-backup-politicas.md](05-versionamento-github-e-backup-politicas.md).
-2. Abra o arquivo JSON correspondente em `backups/<timestamp>-pre-piloto/...` na tag anterior.
-3. Reaplique os parâmetros exatos no portal do Intune/Entra ID *(para 15 usuários, a reaplicação manual via JSON de referência é simples e segura; para automação futura em escala, utilize **Microsoft365DSC** ou **IntuneCD**)*.
-4. Registre a ação no GitHub com uma branch de rollback (`rollback/<motivo>`) e gere um novo snapshot `pos-rollback`.
+Caso alguma configuração pré-existente no tenant tenha sido alterada por engano durante a implantação:
+1. Consulte a baseline registrada em [01-arquitetura-e-prerequisitos.md](01-arquitetura-e-prerequisitos.md) (e os prints salvos localmente antes do projeto):
+   - **Escopo MDM (`Mobilidade (MDM e WIP)`):** retornar para `Nenhum` caso deseje voltar 100% ao estado original.
+   - **Restrições de Registro:** remover regras dedicadas do grupo e restaurar a política padrão (`Todos os Usuários`) conforme os prints de baseline.
+   - **Acesso Condicional:** manter a política de MFA pré-existente intacta e remover/desativar apenas as políticas criadas por este projeto (`CA-BYOD-Mobile-*`).
+2. Registre o ocorrido no GitHub via branch `rollback/<motivo>` e Pull Request (sempre com nomes da empresa mascarados), conforme [05-versionamento-github-e-backup-politicas.md](05-versionamento-github-e-backup-politicas.md).
 
 ---
 
 ## Checklist de Validação Pós-Rollback
 
-- [ ] Todas as CAs do projeto estão em `Off` ou `Report-only` (ou usuário adicionado em `GRP-CA-BYOD-Excluir`).
-- [ ] Teste de login realizado pelo usuário afetado no app nativo/browser do celular com sucesso (`Sign-in logs` = `Success`).
+- [ ] Todas as CAs do projeto estão em `Desativado` ou `Somente relatório` (ou usuário adicionado em `GRP-CA-BYOD-Excluir`).
+- [ ] Teste de login realizado pelo usuário afetado no app nativo/browser do celular com sucesso (`Logs de entrada` = `Êxito`).
 - [ ] Teste de login no PC Windows/macOS validado.
 - [ ] Nenhuma remoção de APP/Compliance executada antes de desligar a CA (Nível 2 seguro).
 - [ ] Nenhum dispositivo pessoal sofreu `Wipe` (apenas `Retire` + verificação de `App selective wipe`, se Nível 3 acionado).
-- [ ] Incidente documentado no repositório (branch/PR de rollback e novo snapshot).
+- [ ] Incidente documentado no repositório (branch/PR de rollback, mantendo dados reais mascarados).
